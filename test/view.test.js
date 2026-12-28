@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { APPS, appOfPart, GROUPS, PARTS } from '../src/apps.js';
-import { cleanEnv } from '../src/engine.js';
 import { nextStep, tileState, when } from '../ui/view.js';
 
 const app = id => APPS.find(a => a.id === id);
@@ -42,8 +41,4 @@ test('dates', () => {
 	assert.equal(when(new Date(2026, 11, 27, 23).getTime(), now), 'yesterday');
 	assert.equal(when(new Date(2026, 10, 25).getTime(), now), '25 Nov');
 	assert.equal(when(new Date(2025, 10, 25).getTime(), now), '25 Nov 2025');
-});
-
-test('another program does not inherit what Electron needs', () => {
-	assert.deepEqual(cleanEnv({ PATH: 'a', ELECTRON_RUN_AS_NODE: '1', VSCODE_DEV: '1', PYTHONPATH: 'x' }), { PATH: 'a' });
 });

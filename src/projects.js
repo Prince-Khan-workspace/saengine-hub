@@ -45,13 +45,16 @@ export async function listProjects(folder, roots) {
 	return [...new Map(all.map(p => [key(p.root), p])).values()].sort((a, b) => b.modified - a.modified);
 }
 
+/** Hidden files, and the lock and half-written files of a program that is saving: no change of the project. */
+export const ignored = name => name.startsWith('.') || name.toLowerCase().endsWith('.saengine-tmp');
+
 /** Changes whenever a file of the project does, so a kept status is known to be out of date. */
 export async function projectStamp(root) {
 	const hash = createHash('sha1');
 	const walk = async (folder, depth) => {
 		const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
 		for (const e of entries.sort((a, b) => a.name < b.name ? -1 : 1)) {
-			if (e.name.startsWith('.')) {
+			if (ignored(e.name)) {
 				continue;
 			}
 			const full = path.join(folder, e.name);

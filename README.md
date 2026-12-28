@@ -2,13 +2,14 @@
 
 The program where an engineer creates, opens and shares projects and, once the suite is split, starts the other programs. It shows how far each part of a project has got and runs the analysis and design steps in order. The other programs are planned to work without it.
 
-> **Status: first version (0.1.0), run from source.** The launcher, the project list, New project and the part status work. None of the
-> other programs is separate yet, so a tile opens today's [SAEngine](https://github.com/Prince-Khan-workspace/saengine) at that program's
-> part of the project. The rest moves in as the [plan](https://github.com/Prince-Khan-workspace/saengine/blob/f75a99410f8332e6855b68352e86024010f46715/docs/app-split-plan.md) says.
+> **Status: 0.1.0, run from source; no release yet.** The launcher, the project list, New project and the part status work, and the status
+> follows what other programs save. A setup can be built, but it has not been installed on a clean computer and the Hub's own engine is not
+> in it yet. None of the other programs is released separately, so a tile opens today's [SAEngine](https://github.com/Prince-Khan-workspace/saengine)
+> at that program's part of the project. The rest moves in as the [plan](https://github.com/Prince-Khan-workspace/saengine/blob/f75a99410f8332e6855b68352e86024010f46715/docs/app-split-plan.md) says.
 
 ## Run it
 
-Needs Windows, Node.js 22 or later, and SAEngine installed in its usual place (or choose its folder in Settings).
+Needs Windows, Node.js 22 or later and, until the Hub has its own engine, SAEngine installed in its usual place (or choose its folder in Settings).
 
 ```console
 npm install
@@ -17,11 +18,22 @@ npm start
 
 `npm test` runs the tests. The code is in `src` (the program: finding projects, starting programs, asking the engine) and `ui` (the pages).
 
-- **Starting a program.** The Hub looks for `%LOCALAPPDATA%\Programs\SAEngine <Name>\SAEngine <Name>.exe` and starts it with the project folder as its argument. When it is not there, it opens SAEngine with the project and the part's file.
-- **Part status and new projects** come from the engine installed with SAEngine (`saengine status` and `saengine new-building`). A status is kept until a file of the project changes.
-- **What it remembers** (projects, theme, folders) is in `%APPDATA%\SAEngine Hub\hub.json`.
+- **Starting a program.** The Hub looks for `%LOCALAPPDATA%\Programs\SAEngine <Name>\SAEngine <Name>.exe` and starts it with the project folder as its argument. When it is not there, it opens SAEngine with the project and the part's file. Started programs stay open when the Hub closes.
+- **Being started.** `SAEngine Hub.exe <project folder or .saengine file>` shows that project, also when the Hub is open already.
+- **Part status and new projects** come from the Hub's own engine in `resources/engine`. A Hub run from source without one uses the engine of the installed SAEngine. The current project's folder is watched, and its status is read again about a second after the last change; the reading itself takes the engine several seconds.
+- **Updates.** Settings looks for a newer release of this repository. The Hub asks once whether it may also look when it starts. It downloads a setup only on a click, checks its SHA-256, and asks before running it.
+- **What it remembers** (projects, theme, folders) is in `%APPDATA%\SAEngine Hub\hub.json`. Uninstalling leaves it there.
 
-Not here yet: Run All, versions and sharing, `.civil` archives, packages, updates and an installer.
+Not here yet: Run All, versions and sharing, `.civil` archives and packages.
+
+## Build the setup
+
+```console
+npm run pack -- --engine <folder with python\python.exe> --sample <Sample Frame folder>
+npm run setup
+```
+
+The first builds `dist/SAEngine Hub`, the second `dist/SAEngine-Hub-x64-user-setup-<version>.exe` with its `.sha256`. The setup is for the current user and is not signed, so Windows may warn about it or, with Smart App Control on, refuse it.
 
 ## Tabs
 

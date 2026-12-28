@@ -40,7 +40,12 @@ test('the stamp changes only when a file does', async () => {
 	const first = await projectStamp(root);
 	assert.equal(await projectStamp(root), first);
 	await writeFile(path.join(root, '01 Soil Report', 'soil-report.json'), '{"a":1}');
-	assert.notEqual(await projectStamp(root), first);
+	const second = await projectStamp(root);
+	assert.notEqual(second, first);
+	// The project store's lock and a half-written file are there while a program has the project open.
+	await writeFile(path.join(root, 'project-store.saengine-tmp'), '{}');
+	await writeFile(path.join(root, '01 Soil Report', 'soil-report.json.0a1b2c.saengine-tmp'), '{');
+	assert.equal(await projectStamp(root), second);
 });
 
 test('a program opens the first of its parts that is there', async () => {
