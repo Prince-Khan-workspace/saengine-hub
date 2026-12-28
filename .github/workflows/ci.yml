@@ -2,15 +2,32 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, pilot]
   pull_request:
   workflow_dispatch:
+    inputs:
+      setup:
+        description: Also build the setup (kept with the run, not released)
+        type: boolean
+        default: false
+      engine_run:
+        description: Id of the run that has the engine (the long number in its address, .../actions/runs/<id>); empty builds a Hub without one
+        type: string
+        default: ""
+      engine_repository:
+        description: Repository of that run
+        type: string
+        default: Prince-Khan-workspace/saengine
+      engine_artifact:
+        description: Name of its artifact, with engine/python and sample/Sample Frame
+        type: string
+        default: hub-engine
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -33,3 +50,64 @@ jobs:
 
       - name: Test
         run: npm test
+
+  setup:
+    name: Setup
+    if: github.event_name == 'workflow_dispatch' && inputs.setup
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Fetch the engine
+        if: inputs.engine_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.engine_run }}
+          FROM: ${{ inputs.engine_repository }}
+          ARTIFACT: ${{ inputs.engine_artifact }}
+        run: |
+          gh run download $env:RUN --repo $env:FROM --name $env:ARTIFACT --dir resources
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # An artifact does not keep the files' times, and Python compares them with its compiled copies.
+          Get-ChildItem resources/engine -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
+          & resources/engine/python/python.exe -I -m compileall -q -j 0 resources/engine/python/Lib
+          # A few test files of packages are not valid Python on purpose, so only the Hub's own command must work.
+          & resources/engine/python/python.exe -I -m saengine.pipeline.hub status "resources/sample/Sample Frame" --json | Out-File $env:RUNNER_TEMP/status.json
+          if ($LASTEXITCODE) { Get-Content $env:RUNNER_TEMP/status.json; exit 1 }
+
+      - name: Pack
+        run: |
+          $extra = if (Test-Path resources/engine) { '--engine', 'resources/engine', '--sample', 'resources/sample/Sample Frame' } else { @() }
+          node scripts/pack.mjs @extra
+
+      - name: Build the setup
+        run: node scripts/setup.mjs
+
+      - name: Keep the setup
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: SAEngine-Hub-setup
+          path: |
+            dist/SAEngine-Hub-x64-user-setup-*.exe
+            dist/SAEngine-Hub-x64-user-setup-*.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

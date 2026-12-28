@@ -4,7 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { ownArguments, projectArgument } from '../src/args.js';
-import { cleanEnv, findEngine, HUB_MODULE, runEngine, start } from '../src/engine.js';
+import { APPS, SAENGINE_IDS } from '../src/apps.js';
+import { cleanEnv, findEngine, findProgram, HUB_MODULE, runEngine, saengineFolder, start, stopEngines } from '../src/engine.js';
+import { installedFolder, textValue } from '../src/installed.js';
 
 let dir;
 before(async () => dir = await mkdtemp(path.join(os.tmpdir(), 'hub-engine-')));
@@ -36,6 +38,68 @@ test('the Hub uses its own engine and sample first; only from source those of SA
 	}
 });
 
+const soil = APPS.find(a => a.id === 'soil');
+/** What reg.exe exports for a program installed in `folder`. */
+const entry = folder => `\uFEFFWindows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software]\r\n"DisplayName"="SAEngine \\"Soil\\""\r\n"InstallLocation"="${folder.replaceAll('\\', '\\\\')}\\\\"\r\n"NoModify"=dword:00000001\r\n`;
+/** A registry with the given keys, which remembers what it was asked. */
+function registry(entries) {
+	const asked = [];
+	return { asked, read: async key => (asked.push(key), entries[/\{(.*)\}_is1$/.exec(key)?.[1]]) };
+}
+
+test('a value is read from an exported key, with its quotes, backslashes and letters', () => {
+	const text = entry('D:\\প্রকল্প\\SAEngine Soil');
+	assert.equal(textValue(text, 'InstallLocation'), 'D:\\প্রকল্প\\SAEngine Soil\\');
+	assert.equal(textValue(text, 'DisplayName'), 'SAEngine "Soil"');
+	assert.equal(textValue(text, 'NoModify'), undefined);
+	assert.equal(textValue(text, 'Other'), undefined);
+});
+
+test('a program is found in its usual folder without asking Windows, else in the folder its setup used', async () => {
+	const programs = path.join(dir, 'Programs');
+	const custom = path.join(dir, 'My tools', 'Soil here');
+	const { asked, read } = registry({ [soil.appIds[0]]: entry(custom) });
+	assert.equal(await findProgram(programs, soil, read), undefined, 'an entry whose program is gone');
+	const theirs = await touch('My tools', 'Soil here', 'SAEngine Soil.exe');
+	assert.equal(await findProgram(programs, soil, read), theirs);
+	assert.match(asked[0], /^HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\{55FA7B58-BF00-492E-AD22-919C4A10F903\}_is1$/);
+	asked.length = 0;
+	const usual = await touch('Programs', 'SAEngine Soil', 'SAEngine Soil.exe');
+	assert.equal(await findProgram(programs, soil, read), usual);
+	assert.equal(await findProgram(programs, APPS.find(a => a.id === 'fem'), read), undefined);
+	assert.deepEqual(asked, [], 'neither the usual folder nor a program without a setup needs Windows');
+});
+
+test('no entry, an empty one or a relative folder finds nothing', async () => {
+	for (const text of [undefined, '', '"InstallLocation"=""', '"InstallLocation"="Soil"']) {
+		assert.equal(await installedFolder(['A', 'B'], async () => text), undefined);
+	}
+	assert.equal(await installedFolder(['A'], async () => '"Inno Setup: App Path"="D:\\\\Soil"'), 'D:\\Soil');
+	// The real reader, with an id nothing has.
+	assert.equal(await installedFolder(['00000000-0000-0000-0000-000000000000']), undefined);
+});
+
+test('SAEngine is the one in the settings, else the one Windows lists', async () => {
+	await touch('Chosen', 'SAEngine.exe');
+	await touch('Listed', 'SAEngine.exe');
+	const [chosen, listed, none] = ['Chosen', 'Listed', 'None'].map(n => path.join(dir, n));
+	const { asked, read } = registry({ [SAENGINE_IDS[0]]: entry(listed) });
+	assert.equal(await saengineFolder(chosen, read), chosen);
+	assert.deepEqual(asked, []);
+	assert.equal(path.resolve(await saengineFolder(none, read)), listed);
+	assert.equal(await saengineFolder(none, async () => entry(none)), none);
+});
+
+test('a reading of the engine can be stopped', async () => {
+	// Windows' command prompt stands in for Python: it ignores the switches and waits for input that never comes.
+	const work = runEngine({ python: process.env.ComSpec, module: HUB_MODULE }, []);
+	const outcome = assert.rejects(work, /was stopped/);
+	const early = await Promise.race([work.then(() => 'ended', () => 'ended'), new Promise(resolve => setTimeout(resolve, 500, 'running'))]);
+	assert.equal(early, 'running');
+	stopEngines();
+	await outcome;
+});
+
 test('another program does not inherit what Electron and the Hub need', () => {
 	assert.deepEqual(cleanEnv({
 		Path: 'a', LOCALAPPDATA: 'b', ELECTRON_RUN_AS_NODE: '1', Electron_No_Asar: '1', VSCODE_DEV: '1', VSCODE_IPC_HOOK: 'x', NODE_OPTIONS: 'x',
@@ -55,7 +119,14 @@ test('a program that cannot be started is named', async () => {
 test('the engine is asked with its module, and its error is passed on', async () => {
 	// Node stands in for Python: it takes -I and -m as its own switches would fail, so the message is its last line.
 	await assert.rejects(runEngine({ python: process.execPath, module: HUB_MODULE }, ['status', dir]), e => e.message.length > 0);
-	await assert.rejects(runEngine({ python: path.join(dir, 'none.exe'), module: HUB_MODULE }, ['status', dir]), /ENOENT/);
+});
+
+test('an engine that is missing, damaged or blocked is told in words, with what to do', async () => {
+	await assert.rejects(runEngine({ python: path.join(dir, 'none.exe'), module: HUB_MODULE }, ['status', dir]), /^Error: The engine is missing \(.*none\.exe\)\. Install the Hub again\.$/);
+	const python = path.join(dir, 'python.exe');
+	await writeFile(python, 'not a program');
+	await assert.rejects(runEngine({ python, module: HUB_MODULE }, ['status', dir]), /^Error: Windows refused to run the engine \(.*python\.exe, .+\)\. It may be blocked or damaged\. Install the Hub again\.$/);
+	await assert.rejects(runEngine({ python, module: 'saengine.cli' }, ['status', dir]), /Install SAEngine again\.$/);
 });
 
 test('the project is the first argument that is not a switch', () => {

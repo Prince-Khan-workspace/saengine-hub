@@ -1,5 +1,5 @@
 import { icon, mark } from './icons.js';
-import { nextStep, tileState, when } from './view.js';
+import { nextStep, tileState, when, whereOpens } from './view.js';
 
 const hub = window.hub;
 const $ = id => document.getElementById(id);
@@ -122,10 +122,26 @@ async function readStatus() {
 	}
 }
 
+const where = app => whereOpens(app, view.state.hasSaengine);
+
+/** What to do about a program that is not on this computer. */
+const showMissing = app => showDialog(h('form', { method: 'dialog' },
+	h('h2', {}, `${app.name} is not on this computer`),
+	app.hasSetup && h('p', {}, `Install SAEngine ${app.name}. The Hub finds it by itself, in whichever folder you put it.`),
+	h('p', {}, `${app.name} is ${app.hasSetup ? 'also ' : ''}part of SAEngine, but no SAEngine was found here. If it is in a folder of its own, choose that folder.`),
+	h('p.soft', {}, 'The project is not affected: the Hub still shows how far each part has got.'),
+	h('div.actions', {},
+		h('button.btn', {}, 'Close'),
+		app.hasSetup && h('button.btn', { onclick: act(() => hub.repository(app.id)) }, 'Open its page on GitHub'),
+		h('button.btn.main', { onclick: chooseSaengine }, 'Choose the SAEngine folder'))));
+
 const openApp = app => act(async () => {
 	const current = project();
 	if (!current || view.opening) {
 		return;
+	}
+	if (where(app).kind === 'missing') {
+		return showMissing(app);
 	}
 	view.opening = app.id;
 	render();
@@ -168,9 +184,9 @@ const projectButtons = () => h('div.row', {},
 	h('button.btn.main', { onclick: newProject, disabled: !view.state.hasEngine }, 'New project'));
 
 function missing() {
-	return !view.state.hasSaengine && !view.state.apps.some(a => a.separate) && h('div.empty', { role: 'alert' },
-		h('p', {}, `No SAEngine program was found on this computer, so the parts of a project cannot be opened yet. The Hub looked for SAEngine in ${view.state.saengineFolder}.`),
-		h('button.btn.main', { onclick: chooseSaengine }, 'Choose its folder'));
+	return !view.state.hasSaengine && !view.state.apps.some(a => a.separate) && h('div.strip', { role: 'alert' },
+		h('span', {}, 'SAEngine was not found on this computer, and none of its separate programs is installed. You can create projects and see their status here; to work on a part, install SAEngine or choose its folder.'),
+		h('button.btn', { onclick: chooseSaengine }, 'Choose its folder'));
 }
 
 /** One line above the page: what the Hub does by itself, or that there is a newer one. */
@@ -212,14 +228,15 @@ function tile(app, statuses, next) {
 	const state = tileState(app, statuses);
 	const own = app.parts.length > 0;
 	const isNext = next?.app.id === app.id;
-	return h(`button.tile${isNext ? '.next-up' : ''}`, {
+	const { kind, tag, text } = where(app);
+	return h(`button.tile.${kind}${isNext ? '.next-up' : ''}`, {
 		onclick: () => openApp(app),
 		'aria-busy': view.opening === app.id ? 'true' : undefined,
-		title: state?.hint && `${app.name}: ${state.hint}`,
+		title: [state?.hint && `${app.name}: ${state.hint}`, kind !== 'inside' && text].filter(Boolean).join('\n') || undefined,
 		'data-app': app.id,
 	},
-		icon(app.id), h('b', {}, app.name), h('span.no', { 'aria-hidden': 'true' }, app.number),
-		h('span.about', {}, app.about),
+		icon(app.id), h('b', {}, app.name), kind === 'own' && h('span.tag', {}, tag), h('span.no', { 'aria-hidden': 'true' }, app.number),
+		h('span.about', {}, kind === 'missing' ? tag : app.about),
 		own && h(`span.state.${state?.kind ?? 'none'}`, {}, state && mark(state.kind), h('span', {}, state?.text ?? '')));
 }
 
@@ -265,8 +282,9 @@ function home() {
 		current ? h('div.head', {},
 			h('div', {}, h('h1', {}, current.name), h('p.soft.path', { title: current.root }, current.root), h('div.next', { 'aria-live': 'polite' }, nextLine(current))),
 			h('div.row', {},
+				current.notes?.length > 0 && h('button.btn', { onclick: () => showNotes(current.name, current.notes) }, 'First sizes'),
 				h('button.btn', { onclick: act(() => hub.reveal(current.root)) }, 'Show in Explorer'),
-				next && (view.state.hasSaengine || next.app.separate) && h('button.btn.main', { onclick: () => openApp(next.app) }, `Open ${next.app.name}`))) : noProject(),
+				next && where(next.app).kind !== 'missing' && h('button.btn.main', { onclick: () => openApp(next.app) }, `Open ${next.app.name}`))) : noProject(),
 		current && launcher(),
 		current && others.length > 0 && h('section.section', {}, h('h2', {}, 'Other projects'), projectList(others)),
 	];
@@ -290,11 +308,10 @@ function appsPage() {
 	const split = apps.filter(a => a.separate).length;
 	return [
 		h('div.head', {}, h('div', {}, h('h1', {}, 'All apps'),
-			h('p.soft', {}, split ? `${split} of ${apps.length} are separate programs on this computer. The others still open inside SAEngine.`
-				: `None of the ${apps.length} is a separate program yet. Each opens SAEngine at its part of the project.`))),
+			h('p.soft', {}, `${split ? `Installed as separate programs: ${split} of ${apps.length}.` : 'No separate program is installed.'} ${view.state.hasSaengine ? `${split ? 'The others' : 'All of them'} open inside SAEngine.` : `${split ? 'The others' : 'They'} need SAEngine, which was not found on this computer.`}`))),
 		h('div.programs', {}, apps.map(a => h('div.program', {},
 			icon(a.id), h('b', {}, a.name), h('span.soft', {}, a.about),
-			h('span.soft.where', {}, a.separate ? 'Separate program' : 'Inside SAEngine'),
+			h(`span.where.${where(a).kind}`, {}, where(a).text),
 			h('div.row', {},
 				h('button.link', { onclick: act(() => hub.repository(a.id)), 'aria-label': `${a.name}: plan and source on GitHub` }, 'Plan'),
 				h('button.btn', { onclick: () => openApp(a), disabled: !project(), 'aria-label': `Open ${a.name}`, 'data-key': `open-${a.id}` }, 'Open'))))),
@@ -409,11 +426,19 @@ function showDialog(...content) {
 	return dialog;
 }
 
+/** What the engine assumed for a new project's first sizes. */
+const showNotes = (title, notes) => showDialog(h('form', { method: 'dialog' },
+	h('h2', {}, title),
+	notes.length > 0 && h('p', {}, 'How the first sizes were chosen. They are preliminary: the analysis and design checks come next.'),
+	notes.length > 0 && h('ul.notes', {}, notes.map(n => h('li', {}, String(n)))),
+	h('div.actions', {}, h('button.btn.main', {}, 'Close'))));
+
 function newProject() {
 	const field = (label, control, help, wide) => h(`label.field${wide ? '.wide' : ''}`, {}, h('span', {}, label), control, help && h('small', {}, help));
 	const choice = (name, options) => h('select', { name, required: true }, options.map(([v, t]) => h('option', { value: v }, t)));
 	const folder = h('input', { name: 'folder', value: view.state.projectsFolder, required: true, spellcheck: 'false' });
 	const error = h('p.error', { role: 'alert' });
+	const busy = h('p.soft', { role: 'status' });
 	const create = h('button.btn.main', {}, 'Create project');
 	const cancel = h('button.btn', { type: 'button', onclick: () => $('dialog').close() }, 'Cancel');
 	const form = h('form', {
@@ -423,17 +448,15 @@ function newProject() {
 			error.textContent = '';
 			create.disabled = cancel.disabled = true;
 			create.textContent = 'Creating…';
+			busy.textContent = 'Choosing the first sizes and writing the project. The first time after a start of Windows this can take a minute.';
 			try {
 				const { notes } = await hub.newBuilding(v, v.folder);
 				view.page = 'Home';
 				await refresh();
-				showDialog(h('form', { method: 'dialog' },
-					h('h2', {}, `${v.name.trim()} is ready`),
-					notes.length > 0 && h('p', {}, 'How the first sizes were chosen. They are preliminary: the analysis and design checks come next.'),
-					notes.length > 0 && h('ul.notes', {}, notes.map(n => h('li', {}, String(n)))),
-					h('div.actions', {}, h('button.btn.main', {}, 'Close'))));
+				showNotes(`${v.name.trim()} is ready`, notes);
 			} catch (problem) {
 				error.textContent = problem.message;
+				busy.textContent = '';
 				create.disabled = cancel.disabled = false;
 				create.textContent = 'Create project';
 			}
@@ -455,7 +478,7 @@ function newProject() {
 			field('Use', h('select', { name: 'occupancy', required: true }, h('option', { value: '' }, 'Choose…'), USES.map(([v, t]) => h('option', { value: v }, t))), 'Sets the live load'),
 			field('Structure', choice('system', SYSTEMS)),
 			field('Foundations', choice('footing', FOOTINGS))),
-		error,
+		error, busy,
 		h('div.actions', {}, cancel, create));
 	showDialog(form);
 }

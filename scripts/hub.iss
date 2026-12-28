@@ -30,7 +30,12 @@ WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
 SetupMutex=SAEngineHubSetup
-; An open Hub is closed: it keeps nothing unsaved. Programs it started are not part of it and stay.
+; Python compares each source file's time with the one in its compiled copy. Times that were shifted by the
+; time zone or rounded would make it compile the whole engine again on the engineer's computer.
+TimeStampsInUTC=yes
+TimeStampRounding=0
+; An open Hub is closed first (PrepareToInstall below). This is for anything else that has its files open.
+; Programs the Hub started are not part of it and stay.
 CloseApplications=force
 RestartApplications=no
 
@@ -58,6 +63,32 @@ Filename: "{app}\{#Name}.exe"; Description: "{cm:LaunchProgram,{#Name}}"; Flags:
 Type: filesandordirs; Name: "{app}\resources\engine"
 
 [Code]
+{ Asks the windows of the running processes called Name inside Folder to close. }
+procedure AskToClose(const Name, Folder: String);
+var
+  Locator, Service, Found, Process: Variant;
+  I, Code: Integer;
+  Prefix, Path: String;
+begin
+  Prefix := Lowercase(AddBackslash(Folder));
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\cimv2');
+    Found := Service.ExecQuery('SELECT * FROM Win32_Process WHERE Name = "' + Name + '"');
+    for I := 0 to Found.Count - 1 do
+    begin
+      Process := Found.ItemIndex(I);
+      Path := '';
+      if not VarIsNull(Process.ExecutablePath) then
+        Path := Process.ExecutablePath;
+      if Pos(Prefix, Lowercase(Path)) = 1 then
+        Exec(ExpandConstant('{sys}\taskkill.exe'), '/PID ' + IntToStr(Process.ProcessId), '', SW_HIDE, ewWaitUntilTerminated, Code);
+    end;
+  except
+    Log('Processes could not be asked to close: ' + GetExceptionMessage);
+  end;
+end;
+
 { Counts the running processes called Name whose program file is inside Folder, and ends them when asked. }
 function OwnProcesses(const Name, Folder: String; const Stop: Boolean): Integer;
 var
@@ -91,30 +122,77 @@ begin
     Sleep(1000);
 end;
 
-{ The project store the Hub's engine started can outlive the Hub and keeps the engine's files in use.
-  It saves whole files only, and a program that still needs it starts its own. }
+{ The Hub's engine and the project store it started: both run from the engine's folder and keep its files
+  in use, and the store can outlive the Hub by some seconds. The store saves whole files only, and a
+  program that still needs one starts its own. Repeated, as an ending engine may just have started another. }
 procedure StopEngine;
+var
+  Tries: Integer;
 begin
-  OwnProcesses('python.exe', ExpandConstant('{app}\resources'), True);
+  for Tries := 1 to 5 do
+    if OwnProcesses('python.exe', ExpandConstant('{app}\resources'), True) +
+       OwnProcesses('pythonw.exe', ExpandConstant('{app}\resources'), True) = 0 then
+      Exit;
+end;
+
+function HubIsOpen: Boolean;
+begin
+  Result := OwnProcesses('{#Name}.exe', ExpandConstant('{app}'), False) > 0;
+end;
+
+{ Closes the Hub as its own close button does, so that it can finish a project it is writing, and ends it
+  when it has not closed after 45 seconds. The gate test of saengine reads in the log which of the two
+  it was: keep both texts. }
+procedure CloseHub;
+var
+  Waited: Integer;
+begin
+  if not HubIsOpen then
+    Exit;
+  AskToClose('{#Name}.exe', ExpandConstant('{app}'));
+  Waited := 0;
+  while (Waited < 90) and HubIsOpen do
+  begin
+    Sleep(500);
+    Waited := Waited + 1;
+  end;
+  if OwnProcesses('{#Name}.exe', ExpandConstant('{app}'), True) > 0 then
+    Log('SAEngine Hub did not close and was ended.')
+  else
+    Log('SAEngine Hub closed when it was asked to.');
+end;
+
+function MayClose: Boolean;
+begin
+  Result := MsgBox('SAEngine Hub is open and will be closed. Other programs and your projects are not touched.', mbConfirmation, MB_OKCANCEL) = IDOK;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopEngine;
   Result := '';
+  { The Hub that started this setup for an update is closing by itself: give it a moment before asking. }
+  if HubIsOpen then
+    Sleep(2000);
+  if HubIsOpen and not WizardSilent then
+    if not MayClose then
+    begin
+      Result := 'SAEngine Hub is still open. Close it, then go back and install again.';
+      Exit;
+    end;
+  CloseHub;
+  StopEngine;
 end;
 
 function InitializeUninstall: Boolean;
 begin
-  Result := (OwnProcesses('{#Name}.exe', ExpandConstant('{app}'), False) = 0) or
-    (SuppressibleMsgBox('SAEngine Hub is open and will be closed. Other programs and your projects are not touched.', mbConfirmation, MB_OKCANCEL, IDOK) = IDOK);
+  Result := UninstallSilent or not HubIsOpen or MayClose;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
-    OwnProcesses('{#Name}.exe', ExpandConstant('{app}'), True);
+    CloseHub;
     StopEngine;
   end;
 end;

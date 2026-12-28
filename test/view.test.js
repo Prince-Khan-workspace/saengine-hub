@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { APPS, appOfPart, GROUPS, PARTS } from '../src/apps.js';
-import { nextStep, tileState, when } from '../ui/view.js';
+import { nextStep, tileState, when, whereOpens } from '../ui/view.js';
 
 const app = id => APPS.find(a => a.id === id);
 const statuses = {
@@ -27,6 +27,16 @@ test('a tile shows its worst part', () => {
 	assert.equal(tileState(app('fem'), statuses).kind, 'bad');
 	assert.equal(tileState(app('hvac'), statuses), undefined);
 	assert.equal(tileState(app('soil'), undefined), undefined);
+});
+
+test('a program opens by itself, inside SAEngine or not at all, and says so', () => {
+	const soil = { ...app('soil'), hasSetup: true };
+	assert.deepEqual(whereOpens({ ...soil, separate: true }, false), { kind: 'own', tag: 'Installed', text: 'Separate program, installed' });
+	assert.equal(whereOpens({ ...soil, separate: true }, true).kind, 'own');
+	assert.deepEqual(whereOpens(soil, true), { kind: 'inside', text: 'Not installed; opens in SAEngine' });
+	assert.equal(whereOpens(app('fem'), true).text, 'Inside SAEngine');
+	assert.deepEqual(whereOpens(soil, false), { kind: 'missing', tag: 'Not installed', text: 'SAEngine Soil is not installed' });
+	assert.equal(whereOpens(app('fem'), false).tag, 'Needs SAEngine');
 });
 
 test('the next step names the program', () => {

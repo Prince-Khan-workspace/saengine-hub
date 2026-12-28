@@ -2,6 +2,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { SAENGINE_IDS } from './apps.js';
+import { installedFolder } from './installed.js';
 
 /** The Hub's own engine: an entry point with two commands, `status` and `new-building`. */
 export const HUB_MODULE = 'saengine.pipeline.hub';
@@ -37,10 +39,27 @@ export function findEngine(resources, saengineFolder, packed) {
 	};
 }
 
-/** A separate program of the suite, once it is installed: Programs\SAEngine Soil\SAEngine Soil.exe. */
-export function findProgram(programs, app) {
+/**
+ * A separate program of the suite, once it is installed: Programs\SAEngine Soil\SAEngine Soil.exe, or
+ * the same file in the folder the engineer chose in its setup.
+ */
+export async function findProgram(programs, app, read) {
 	const title = `SAEngine ${app.name}`;
-	return present(path.join(programs, title, `${title}.exe`));
+	const usual = present(path.join(programs, title, `${title}.exe`));
+	if (usual || !app.appIds) {
+		return usual;
+	}
+	const folder = await installedFolder(app.appIds, read);
+	return folder && present(path.join(folder, `${title}.exe`));
+}
+
+/** The folder of today's SAEngine: `folder` (the usual or the chosen one), or where its setup put it. */
+export async function saengineFolder(folder, read) {
+	if (findSaengine(folder).exe) {
+		return folder;
+	}
+	const installed = await installedFolder(SAENGINE_IDS, read);
+	return installed && findSaengine(installed).exe ? installed : folder;
 }
 
 /** The environment for another program: ours without what Electron, Code - OSS and the Hub put there. */
@@ -80,21 +99,42 @@ export function start(exe, args, { settle = 1500 } = {}) {
 	});
 }
 
+const engines = new Set();
+
+/** Ends what the engine is doing: a process left behind would keep the Hub's own files in use. */
+export function stopEngines() {
+	for (const child of engines) {
+		child.kill();
+	}
+}
+
 /** Runs one command of the engine and returns its document. */
 export function runEngine({ python, module }, args, { timeout = 180_000 } = {}) {
 	return new Promise((resolve, reject) => {
-		const child = spawn(python, ['-I', '-m', module, ...args, '--json'], { windowsHide: true, env: cleanEnv(process.env), cwd: path.dirname(python) });
+		const failed = e => reject(new Error(`${e.code === 'ENOENT' ? `The engine is missing (${python}).` : `Windows refused to run the engine (${python}, ${e.code ?? e.message}). It may be blocked or damaged.`} Install ${module === HUB_MODULE ? 'the Hub' : 'SAEngine'} again.`));
+		let child;
+		try {
+			child = spawn(python, ['-I', '-m', module, ...args, '--json'], { windowsHide: true, env: cleanEnv(process.env), cwd: path.dirname(python) });
+		} catch (e) {
+			// A damaged or blocked file is not an event but an exception.
+			return failed(e);
+		}
+		engines.add(child);
+		const done = () => {
+			clearTimeout(timer);
+			engines.delete(child);
+		};
 		let out = '';
 		let err = '';
 		const timer = setTimeout(() => child.kill(), timeout);
 		child.stdout.setEncoding('utf8').on('data', d => out += d);
 		child.stderr.setEncoding('utf8').on('data', d => err = (err + d).slice(-4000));
 		child.once('error', e => {
-			clearTimeout(timer);
-			reject(e);
+			done();
+			failed(e);
 		});
 		child.once('close', (code, signal) => {
-			clearTimeout(timer);
+			done();
 			let document;
 			try {
 				document = JSON.parse(out);

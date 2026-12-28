@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { appById, APPS, GROUPS, repository } from './apps.js';
 import { ownArguments, projectArgument } from './args.js';
-import { defaultPrograms, findEngine, findProgram, findSaengine, runEngine, start } from './engine.js';
+import { defaultPrograms, findEngine, findProgram, findSaengine, runEngine, saengineFolder, start, stopEngines } from './engine.js';
 import { buildingSpec, copySample, listProjects, partTarget, projectStamp, readProject, sameFolder } from './projects.js';
 import { checkForUpdate, clearUpdates, downloadUpdate, sha256 } from './update.js';
 import { createWatcher } from './watch.js';
@@ -48,6 +48,7 @@ async function loadStore() {
 		saengineFolder: path.join(defaultPrograms(process.env), 'SAEngine'),
 		...saved,
 		roots: Array.isArray(saved.roots) ? saved.roots.filter(r => typeof r === 'string') : [],
+		notes: saved.notes && typeof saved.notes === 'object' ? saved.notes : {},
 		statuses: saved.statuses && typeof saved.statuses === 'object' ? saved.statuses : {},
 	};
 }
@@ -87,11 +88,15 @@ async function remember(root) {
 	return root;
 }
 
-// One status at a time: each starts the engine, which takes seconds and a lot of memory.
-const engine = () => findEngine(resources, store.saengineFolder, app.isPackaged);
+/** The SAEngine folder in use: the one in the settings, or where Windows says it was installed. */
+const usedSaengine = () => saengineFolder(store.saengineFolder);
+const engine = async () => findEngine(resources, await usedSaengine(), app.isPackaged);
 const NO_ENGINE = app.isPackaged ? 'This copy of the Hub has no engine. Install the Hub again.' : 'No engine was found: neither the Hub\'s own nor that of an installed SAEngine.';
 
+// One status at a time: each starts the engine, which takes seconds and a lot of memory.
 let queue = Promise.resolve();
+/** Pending while a new project is being written. */
+let creating;
 const running = new Map();
 
 async function status(root) {
@@ -101,7 +106,7 @@ async function status(root) {
 	if (kept?.stamp === stamp) {
 		return kept;
 	}
-	const found = engine();
+	const found = await engine();
 	if (!found.python) {
 		throw new Error(NO_ENGINE);
 	}
@@ -176,8 +181,9 @@ const updateState = () => ({
 const handlers = {
 	async state() {
 		const programs = defaultPrograms(process.env);
-		const saengine = findSaengine(store.saengineFolder);
-		const own = engine();
+		const folder = await usedSaengine();
+		const own = findEngine(resources, folder, app.isPackaged);
+		const separate = await Promise.all(APPS.map(a => findProgram(programs, a)));
 		const list = await projects();
 		const active = list.find(p => store.active && sameFolder(p.root, store.active)) ?? list[0];
 		watcher.watch(active?.root);
@@ -185,13 +191,13 @@ const handlers = {
 		message = undefined;
 		return {
 			groups: GROUPS,
-			apps: APPS.map(a => ({ ...a, separate: !!findProgram(programs, a) })),
-			projects: list.map(p => ({ ...p, statuses: store.statuses[p.root] })),
+			apps: APPS.map(({ appIds, ...a }, i) => ({ ...a, hasSetup: !!appIds, separate: !!separate[i] })),
+			projects: list.map(p => ({ ...p, statuses: store.statuses[p.root], notes: store.notes[p.root] })),
 			active: active?.root,
 			theme: store.theme,
 			projectsFolder: store.projectsFolder,
-			saengineFolder: store.saengineFolder,
-			hasSaengine: !!saengine.exe,
+			saengineFolder: folder,
+			hasSaengine: !!findSaengine(folder).exe,
 			hasEngine: !!own.python,
 			engineFrom: own.from,
 			noEngine: NO_ENGINE,
@@ -208,10 +214,10 @@ const handlers = {
 			throw new Error('Unknown program.');
 		}
 		const project = await known(root);
-		const separate = findProgram(defaultPrograms(process.env), suiteApp);
-		const { exe } = findSaengine(store.saengineFolder);
+		const separate = await findProgram(defaultPrograms(process.env), suiteApp);
+		const { exe } = findSaengine(await usedSaengine());
 		if (!separate && !exe) {
-			throw new Error(`${suiteApp.name} is not a separate program yet, and SAEngine was not found in ${store.saengineFolder}. Choose its folder in Settings.`);
+			throw new Error(`${suiteApp.name} cannot be opened: ${suiteApp.appIds ? `SAEngine ${suiteApp.name} is not installed, and neither is SAEngine, which has it too.` : 'it is part of SAEngine, which was not found on this computer.'}`);
 		}
 		await remember(project.root);
 		if (separate) {
@@ -242,7 +248,7 @@ const handlers = {
 		}
 	},
 	async newBuilding(form, folder) {
-		const found = engine();
+		const found = await engine();
 		if (!found.python) {
 			throw new Error(NO_ENGINE);
 		}
@@ -250,17 +256,23 @@ const handlers = {
 			throw new Error('Choose the folder the project goes in.');
 		}
 		const file = path.join(os.tmpdir(), `saengine-hub-${randomUUID()}.json`);
+		let created;
+		creating = new Promise(resolve => created = resolve);
 		try {
 			await writeFile(file, JSON.stringify(buildingSpec(form)));
 			const { newBuilding } = await runEngine(found, ['new-building', file, folder]);
+			// The project itself does not keep them.
+			store.notes[newBuilding.root] = newBuilding.notes;
 			await remember(newBuilding.root);
 			return { root: newBuilding.root, notes: newBuilding.notes };
 		} finally {
 			await rm(file, { force: true });
+			creating = undefined;
+			created();
 		}
 	},
 	async newSample() {
-		const { sample } = engine();
+		const { sample } = await engine();
 		if (!sample) {
 			throw new Error('The sample project was not found.');
 		}
@@ -399,6 +411,11 @@ if (app.requestSingleInstanceLock(launch)) {
 	let opened;
 	app.on('second-instance', async (_event, _argv, _cwd, { args, cwd }) => {
 		await opened;
+		if (!window) {
+			// Closed while it was still writing a new project.
+			opened = open();
+			await opened;
+		}
 		if (window?.isMinimized()) {
 			window.restore();
 		}
@@ -407,7 +424,17 @@ if (app.requestSingleInstanceLock(launch)) {
 			tell('show');
 		}
 	});
-	app.on('window-all-closed', () => app.quit());
+	app.on('window-all-closed', async () => {
+		// Half a project is worse than a Hub that ends a few seconds later.
+		await creating;
+		if (!window) {
+			// Only status readings are left: they change nothing.
+			stopEngines();
+			await saving.catch(() => { });
+			app.quit();
+		}
+	});
+	app.on('will-quit', stopEngines);
 	// Not awaited: Electron is only ready once this module has finished loading.
 	opened = app.whenReady().then(open);
 } else {
