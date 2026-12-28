@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+# SAEngine Hub's Python: the shared core and saengine.pipeline.hub, which reads the state of a
+# project's parts and generates a new building. It takes the place of python/pyproject.toml, which
+# lists every program's packages (scripts/split/assemble.py). The Hub itself is not Python.
+#
+# Only what those two commands use. Shared modules they never import need more (versions: dulwich;
+# site coordinates: pyproj; ground motion records: opensees-studio): add it here before a new
+# command uses them.
+[project]
+name = "saengine"
+dynamic = ["version"]  # saengine.__version__: the core's version. The Hub's own is in program.json.
+description = "SAEngine Hub's Python backend: the state of a project's parts and new building projects."
+license = "AGPL-3.0-only"
+requires-python = "==3.12.*"
+dependencies = [
+    "pydantic>=2.5",
+    "numpy>=1.26",
+    "scipy>=1.11",  # section solving in the member sizing (BSD-3-Clause)
+    "shapely>=2,<3",  # outlines and areas (BSD-3-Clause)
+    "sectionproperties>=3.10,<4",  # section constants of object profiles (MIT)
+    "concreteproperties>=0.8,<0.9",  # RC section capacities for the member sizing (MIT)
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "saengine.__version__" }
+
+[tool.setuptools.package-data]
+"saengine.codes" = [
+    "packs/*/pack.json",
+    "packs/*/data/*.json",
+    "packs/*/*.md",
+    "packs/*/*.png",
+    "packs/*/templates/*.json",
+    "packs/*/spec.json",
+    "schemas/*.json",
+    "generic/pack.json",
+    "generic/data/*.json",
+]
+"saengine.library" = ["data/*.json", "keynotes.json"]  # input guardrails and drawing keynotes
+"saengine.i18n" = ["*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: end-to-end runs of several minutes (Run All on the sample)"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

@@ -1,0 +1,25 @@
+{
+	"id": "hub",
+	"name": "SAEngine Hub",
+	"version": "0.1.0",
+	"product": {},
+	"python": {
+		"project": "pyproject.toml",
+		"modules": [
+			"saengine.pipeline.hub",
+			"saengine.pipeline.status",
+			"saengine.project.new_building",
+			"saengine.library.generator",
+			"saengine.design.rc",
+			"saengine.store.service",
+			"pydantic",
+			"numpy",
+			"scipy.optimize",
+			"shapely",
+			"sectionproperties.analysis",
+			"concreteproperties"
+		]
+	},
+	"viewers": [],
+	"extensions": []
+}
