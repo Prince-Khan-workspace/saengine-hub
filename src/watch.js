@@ -1,8 +1,17 @@
 // Tells when a file of the active project changes, whichever program saved it.
-import { watch as fsWatch } from 'node:fs';
+import { realpathSync, watch as fsWatch } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { ignored } from './projects.js';
+
+/** The folder's full name: older Node.js ends the whole program when it watches a short one (RUNNER~1). */
+function fullName(root) {
+	try {
+		return realpathSync.native(root);
+	} catch {
+		return root;
+	}
+}
 
 /**
  * Watches one project folder at a time and calls `changed(root)` once its files have been quiet for
@@ -34,7 +43,15 @@ export function createWatcher(changed, { delay = 1000, longest = 15_000, check =
 	};
 	const open = me => {
 		try {
-			const handle = watch(me.root, { recursive: true, persistent: false }, (_, file) => {
+			const handle = watch(fullName(me.root), { recursive: true, persistent: false }, (_, file) => {
+				// The folder itself is gone: Windows would say so without end. The next look finds it again.
+				if (file && path.isAbsolute(String(file))) {
+					if (me.handle === handle) {
+						drop(me);
+						touch(me);
+					}
+					return;
+				}
 				// Without a name Windows only says that something changed.
 				if (!file || !String(file).split(path.sep).some(ignored)) {
 					touch(me);

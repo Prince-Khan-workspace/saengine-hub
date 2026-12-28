@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { watch } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,6 +33,15 @@ async function until(done) {
 	}
 	assert.ok(done(), `seen: ${seen}`);
 }
+
+test('a folder given by its short name is watched too', { skip: process.platform !== 'win32' }, async () => {
+	const root = await project('A long project name');
+	const short = execFileSync('cmd.exe', ['/d', '/c', `for %I in ("${root}") do @echo %~sI`], { encoding: 'utf8', windowsVerbatimArguments: true }).trim();
+	await begin(short);
+	await writeFile(path.join(root, '01 Soil Report', 'soil-report.json'), '{}');
+	await until(() => seen.length);
+	assert.deepEqual(seen, [short]);
+});
 
 test('several saves in a row are told once', async () => {
 	const root = await project('Tower');
@@ -98,6 +109,16 @@ test('a folder that is moved away is told, and watched again when it is back', a
 	await rm(root, { recursive: true });
 	seen.length = 0;
 	await until(() => seen.length);
+});
+
+test('a deleted folder does not flood the Hub with events', async () => {
+	const root = await project('Deleted');
+	let events = 0;
+	await begin(root, { check: 60_000, watch: (folder, options, told) => watch(folder, options, (...args) => { events++; told(...args); }) });
+	await rm(root, { recursive: true });
+	await until(() => seen.length);
+	await wait(500);
+	assert.ok(events < 100, `${events} events`);
 });
 
 test('a watcher that breaks is replaced, and closed only once', async () => {
