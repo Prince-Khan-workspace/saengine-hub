@@ -47,6 +47,7 @@ version = { attr = "saengine.__version__" }
 ]
 "saengine.library" = ["data/*.json", "keynotes.json"]  # input guardrails and drawing keynotes
 "saengine.i18n" = ["*.json"]
+"saengine.features" = ["index.json"]  # feature id -> module
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
