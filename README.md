@@ -2,17 +2,34 @@
 
 The program where an engineer creates, opens and shares projects and, once the suite is split, starts the other programs. It shows how far each part of a project has got and runs the analysis and design steps in order. The other programs are planned to work without it.
 
-> **Status: template, no code here yet.** The working app is still the single program in
-> [saengine](https://github.com/Prince-Khan-workspace/saengine) (alpha). It is being split into separate programs, and this repository is
-> where this one will live. It moves in stage 3 (pilot) of the [plan](https://github.com/Prince-Khan-workspace/saengine/blob/f75a99410f8332e6855b68352e86024010f46715/docs/app-split-plan.md).
+> **Status: first version (0.1.0), run from source.** The launcher, the project list, New project and the part status work. None of the
+> other programs is separate yet, so a tile opens today's [SAEngine](https://github.com/Prince-Khan-workspace/saengine) at that program's
+> part of the project. The rest moves in as the [plan](https://github.com/Prince-Khan-workspace/saengine/blob/f75a99410f8332e6855b68352e86024010f46715/docs/app-split-plan.md) says.
+
+## Run it
+
+Needs Windows, Node.js 22 or later, and SAEngine installed in its usual place (or choose its folder in Settings).
+
+```console
+npm install
+npm start
+```
+
+`npm test` runs the tests. The code is in `src` (the program: finding projects, starting programs, asking the engine) and `ui` (the pages).
+
+- **Starting a program.** The Hub looks for `%LOCALAPPDATA%\Programs\SAEngine <Name>\SAEngine <Name>.exe` and starts it with the project folder as its argument. When it is not there, it opens SAEngine with the project and the part's file.
+- **Part status and new projects** come from the engine installed with SAEngine (`saengine status` and `saengine new-building`). A status is kept until a file of the project changes.
+- **What it remembers** (projects, theme, folders) is in `%APPDATA%\SAEngine Hub\hub.json`.
+
+Not here yet: Run All, versions and sharing, `.civil` archives, packages, updates and an installer.
 
 ## Tabs
 
 | Tab | What is on it |
 | --- | --- |
-| **Home** | Recent projects from the start page, the project overview with part status, and Run All. The tiles that start the other programs are new work. |
+| **Home** | Recent projects from the start page, the project overview with part status, and Run All.  |
 | **Projects** | New Project wizard, open folder, sample project, .civil archives, versions and sharing. |
-| **All Apps** | The programs grouped as Setup, Modeling, MEP, Analysis and Deliverables. This page is new; the existing update check and optional component list feed into it. |
+| **All Apps** | The programs grouped as Setup, Modeling, MEP, Analysis and Deliverables. The existing update check and optional component list are to feed into it. |
 | **Settings** | Packages, updates, AI data sharing, feedback and diagnostics choices, from the existing pages. |
 
 ## What the code already does

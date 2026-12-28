@@ -1,0 +1,17 @@
+{
+	"name": "saengine-hub",
+	"productName": "SAEngine Hub",
+	"version": "0.1.0",
+	"description": "Opens SAEngine projects and starts the programs of the suite.",
+	"license": "AGPL-3.0-only",
+	"private": true,
+	"type": "module",
+	"main": "src/main.js",
+	"scripts": {
+		"start": "electron .",
+		"test": "node --test"
+	},
+	"devDependencies": {
+		"electron": "43.7.7"
+	}
+}
