@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Prince-Khan-workspace/saengine
-          ref: 3a3e9db9deae332775afc08c68ea72f15dfc8a26
+          ref: f4cfb67e3474e79ba0b18c06068d320a125ee07e
           path: saengine-src
           submodules: false
 
