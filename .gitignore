@@ -10,6 +10,7 @@ __pycache__/
 node_modules/
 out/
 dist/
+/resources/
 
 # Secrets and local files
 .env

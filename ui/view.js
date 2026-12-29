@@ -15,6 +15,21 @@ export function tileState(app, statuses) {
 	};
 }
 
+/**
+ * Where a program opens: as its own installed program, inside SAEngine, or nowhere on this computer.
+ * `tag` is the word on its tile, `text` the sentence for the list of programs.
+ */
+export function whereOpens(app, hasSaengine) {
+	if (app.separate) {
+		return { kind: 'own', tag: 'Installed', text: 'Separate program, installed' };
+	}
+	if (hasSaengine) {
+		return { kind: 'inside', text: app.hasSetup ? 'Not installed; opens in SAEngine' : 'Inside SAEngine' };
+	}
+	return app.hasSetup ? { kind: 'missing', tag: 'Not installed', text: `SAEngine ${app.name} is not installed` }
+		: { kind: 'missing', tag: 'Needs SAEngine', text: 'Needs SAEngine, which is not installed' };
+}
+
 /** The step the engine names next: the program to open and what to do there. */
 export function nextStep(apps, statuses) {
 	const part = statuses?.parts?.find(p => p.part === statuses.next);

@@ -9,7 +9,13 @@ const call = channel => async (...args) => {
 };
 
 contextBridge.exposeInMainWorld('hub', {
-	...Object.fromEntries(['state', 'status', 'openApp', 'openFolder', 'selectProject', 'reveal', 'newBuilding', 'newSample', 'pickFolder', 'setSetting', 'repository']
+	...Object.fromEntries(['state', 'status', 'openApp', 'openFolder', 'selectProject', 'reveal', 'newBuilding', 'newSample', 'pickFolder', 'setSetting', 'repository', 'source',
+		'updateState', 'checkUpdates', 'skipUpdate', 'downloadUpdate', 'cancelDownload', 'runUpdate', 'releasePage']
 		.map(name => [name, call(name)])),
-	onFocus: listener => ipcRenderer.on('focus', () => listener()),
+	/** Events: focus, changed (root), show (another program chose a project), update. */
+	on: (event, listener) => {
+		if (['focus', 'changed', 'show', 'update'].includes(event)) {
+			ipcRenderer.on(event, (_, value) => listener(value));
+		}
+	},
 });

@@ -7,11 +7,18 @@
 	"private": true,
 	"type": "module",
 	"main": "src/main.js",
+	"saengineUpdate": {
+		"releasesUrl": "https://api.github.com/repos/Prince-Khan-workspace/saengine-hub/releases?per_page=20"
+	},
 	"scripts": {
 		"start": "electron .",
-		"test": "node --test"
+		"test": "node --test \"test/*.test.js\"",
+		"pack": "node scripts/pack.mjs",
+		"setup": "node scripts/setup.mjs"
 	},
 	"devDependencies": {
-		"electron": "43.7.7"
+		"electron": "43.7.7",
+		"innosetup": "6.4.1",
+		"rcedit": "1.1.0"
 	}
 }

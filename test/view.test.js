@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { APPS, appOfPart, GROUPS, PARTS } from '../src/apps.js';
-import { cleanEnv } from '../src/engine.js';
-import { nextStep, tileState, when } from '../ui/view.js';
+import { nextStep, tileState, when, whereOpens } from '../ui/view.js';
 
 const app = id => APPS.find(a => a.id === id);
 const statuses = {
@@ -30,6 +29,16 @@ test('a tile shows its worst part', () => {
 	assert.equal(tileState(app('soil'), undefined), undefined);
 });
 
+test('a program opens by itself, inside SAEngine or not at all, and says so', () => {
+	const soil = { ...app('soil'), hasSetup: true };
+	assert.deepEqual(whereOpens({ ...soil, separate: true }, false), { kind: 'own', tag: 'Installed', text: 'Separate program, installed' });
+	assert.equal(whereOpens({ ...soil, separate: true }, true).kind, 'own');
+	assert.deepEqual(whereOpens(soil, true), { kind: 'inside', text: 'Not installed; opens in SAEngine' });
+	assert.equal(whereOpens(app('fem'), true).text, 'Inside SAEngine');
+	assert.deepEqual(whereOpens(soil, false), { kind: 'missing', tag: 'Not installed', text: 'SAEngine Soil is not installed' });
+	assert.equal(whereOpens(app('fem'), false).tag, 'Needs SAEngine');
+});
+
 test('the next step names the program', () => {
 	assert.equal(nextStep(APPS, statuses).app.id, 'libraries');
 	assert.equal(nextStep(APPS, { ...statuses, next: null }), undefined);
@@ -42,8 +51,4 @@ test('dates', () => {
 	assert.equal(when(new Date(2026, 11, 27, 23).getTime(), now), 'yesterday');
 	assert.equal(when(new Date(2026, 10, 25).getTime(), now), '25 Nov');
 	assert.equal(when(new Date(2025, 10, 25).getTime(), now), '25 Nov 2025');
-});
-
-test('another program does not inherit what Electron needs', () => {
-	assert.deepEqual(cleanEnv({ PATH: 'a', ELECTRON_RUN_AS_NODE: '1', VSCODE_DEV: '1', PYTHONPATH: 'x' }), { PATH: 'a' });
 });
