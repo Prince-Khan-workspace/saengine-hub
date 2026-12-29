@@ -1,0 +1,82 @@
+# Builds the SAEngine Hub Windows x64 setup (its engine assembled from saengine, the app from
+# this repository) and attaches it to the draft release v0.1.0. Run it by hand.
+name: Installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  setup:
+    name: SAEngine Hub setup
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      PYTHON_VERSION: '3.12'
+    steps:
+      - name: Checkout the Hub
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Checkout saengine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Prince-Khan-workspace/saengine
+          ref: 3a3e9db9deae332775afc08c68ea72f15dfc8a26
+          path: saengine-src
+          submodules: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Build the Hub's engine
+        working-directory: saengine-src
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -I scripts/split/assemble.py --program hub --out "$env:RUNNER_TEMP\hub-tree"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\installer\build-engine.ps1 `
+            -Tree "$env:RUNNER_TEMP\hub-tree" -OutDir "$env:RUNNER_TEMP\hub-engine" -WorkDir "$env:RUNNER_TEMP\hub-work"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -Recurse 'workbench\resources\saengine\samples\Sample Frame' "$env:RUNNER_TEMP\hub-engine\sample\Sample Frame"
+
+      - name: Install
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Pack
+        shell: pwsh
+        run: |
+          node ./scripts/pack.mjs --engine "$env:RUNNER_TEMP\hub-engine\engine" --sample "$env:RUNNER_TEMP\hub-engine\sample\Sample Frame"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build the setup
+        shell: pwsh
+        run: |
+          node ./scripts/setup.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Attach the setup to the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = 'dist\SAEngine-Hub-x64-user-setup-0.1.0.exe'
+          if (-not (Test-Path -LiteralPath $setup)) { throw "The setup was not built: $setup" }
+          if (-not (Test-Path -LiteralPath "$setup.sha256")) { throw "The checksum is missing: $setup.sha256" }
+          gh release upload v0.1.0 $setup "$setup.sha256" --repo '${{ github.repository }}' --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
