@@ -17,7 +17,7 @@
 		"setup": "node scripts/setup.mjs"
 	},
 	"devDependencies": {
-		"electron": "43.7.7",
+		"electron": "43.8.1",
 		"innosetup": "6.4.1",
 		"rcedit": "1.1.0"
 	}
